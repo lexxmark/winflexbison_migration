@@ -13,12 +13,12 @@ on `dev`.
 
 | | |
 |---|---|
-| Branch | `dev`, 80 commits ahead of `master` (local and `origin/dev` both at `670b41d`) |
-| Version | root `CMakeLists.txt` still says `2.5.25`; changelog heading still `### unreleased` |
+| Branch | `dev` (local and `origin/dev` both at `6cdfc60` before the E.1–E.3 edits) |
+| Version | E.1–E.3 done in the working tree on 2026-11-27, not committed yet: `2.5.26` in the root `CMakeLists.txt`, changelog heading `### version 2.5.26` |
 | Last release | v2.5.25, tagged 2022-01 |
-| Last CI | AppVeyor build 1.0.187 (`670b41d`, 2026-09-17) — green on all 10 jobs, including both autotest halves; GitHub Actions (clang-cl) green |
+| Last CI | AppVeyor build 1.0.190 (`6cdfc60`, 2026-10-26) — green on all 10 jobs; autotest 715 run, 703 pass, 12 fail (all on the xfail list), 61 skipped; GitHub Actions (clang-cl) green |
 | Open on GitHub | 18 issues, 5 pull requests |
-| Generated | 2026-08-18, refreshed 2026-10-25 |
+| Generated | 2026-08-18, refreshed 2026-10-25 and 2026-11-27 |
 
 ---
 
@@ -111,7 +111,7 @@ No new work; verify and close as part of the release.
 | #97 | winget symlink / `data` not found | Fixed in `afb22e2`. Explanation already posted. |
 | #100 | `extern_stdin:40: ERROR: end of file in string` | No code change was ever needed — #91 fixed it in `master` in 2023-03 and it has simply never been released (v2.5.25 is from 2022-01). Explanation already posted. |
 | #17 | re-add bison + flex tests | This is exactly what the CTest suite and the MSYS2 autotest deliver. Open since 2018; @GitMensch's original ask. Worth calling out in the release notes rather than closing quietly. |
-| #6 | Make flex-lib and bison-lib projects | `add_library(fl STATIC …)` and `add_library(y STATIC …)` both exist now (`flex/CMakeLists.txt:26`, `bison/CMakeLists.txt:38`). Check whether they are *installed*, not merely built, before closing. |
+| ~~#6~~ | Make flex-lib and bison-lib projects | **Does not close — removed from this list 2026-11-27.** The thread asks for flex and bison *themselves* as libraries (a Conan request), not for `libfl`/`liby`; the owner called it not worth doing. (`fl.lib`/`y.lib` are not in the zip either.) Left open as is. |
 
 Both #97 and #100 are still marked OPEN on GitHub despite having their closing comments posted.
 
@@ -152,8 +152,10 @@ lacked a regression test, which it now has. Nothing in this section is still ope
 
 ## D. Open pull requests — each needs a verdict
 
-An unanswered PR queue is what makes a release look like a drive-by. These should all be answered
-before the tag, even where the answer is "no".
+**Decided 2026-11-27: none of these is touched for 2.5.26.** Anything that is not part of the
+release is left exactly as it is — no merge, no close, no comment. Same for #6 and #43. The
+verdicts below stay as notes for later. For #71, note that flex 2.6.17/2.7.8 no longer have the
+`buf_linedir` code it patches, so the flex upgrade (#110) replaces it.
 
 | PR | Author | Size | What | Suggested verdict |
 |---|---|---|---|---|
@@ -169,17 +171,28 @@ before the tag, even where the answer is "no".
 
 Ordered; each step depends on the one before it.
 
-1. Bump `project(winflexbison VERSION 2.5.26 …)` in the root `CMakeLists.txt`.
-2. Change `### unreleased` to `### version 2.5.26` in `changelog.md`, and reorder so the LF
-   behavior change leads, followed by the correctness fixes, then the build/test work.
-3. README pass — version references, badge, and the licensing wording from section G.
+1. ~~Bump `project(winflexbison VERSION 2.5.26 …)` in the root `CMakeLists.txt`.~~ Done 2026-11-27.
+2. ~~Change `### unreleased` to `### version 2.5.26` in `changelog.md`, and reorder so the LF
+   behavior change leads, followed by the correctness fixes, then the build/test work.~~ Done
+   2026-11-27: LF first, then the two CVEs, then fixes, then build/test (already in that order).
+3. ~~README pass — version references, badge, and the licensing wording from section G.~~ Done
+   2026-11-27. The licence wording was already in (`baeb486`) and the badges already point at the
+   kept AppVeyor project. Fixed the autotest table (passing was 694, really 703: 715 run − 12 xfail)
+   and wrote "CMake 3.16 or newer".
 4. Green AppVeyor run on `dev` with the final content (ctest gate plus the autotest job).
 5. Merge `dev` into `master`; tag `v2.5.26`.
-6. GitHub release with the zips, keeping the `win_flex_bison-latest.zip` link-freeze convention
-   described in the 2.5 changelog entry.
-7. Chocolatey package refresh (#93) and the winget manifest — the latter is what the reporters on
-   #97 are actually installing.
-8. Close #97, #100, #17, #6, plus whatever lands from section C. (#96 is already closed.)
+6. GitHub release. v2.5.25 had **one** asset, `win_flex_bison-2.5.25.zip`, holding **Win32
+   (x86) exes with the static CRT** (checked 2026-11-27), and the release body was the changelog
+   section. Do the same: take the zip from the **VS2022 / Win32 / Release** AppVeyor cell (CI
+   configures with `USE_STATIC_RUNTIME=ON`) and rename it to `win_flex_bison-2.5.26.zip`. A tag
+   build names every cell's zip `win_flex_bison-v2.5.26.zip`, with a `v` and eight different
+   builds under one name, so do not upload those as they are. The `win_flex_bison-latest.zip`
+   convention is from the SourceForge days; v2.5.25 had no such asset, so nothing to keep.
+7. Chocolatey package refresh (#93): `chocolatey/tools/chocolateyInstall.ps1` URL and sha256 of
+   the uploaded zip, `<version>` in `winflexbison3.nuspec`, then `choco pack`/`choco push` with the
+   owner's API key. Then the winget manifest — that is what the reporters on #97 install.
+8. Close #97, #100, #95, #89, #73, #29 and #17 (all open with `done`). #96 is already closed;
+   #6 stays open (see B).
 
 ---
 
@@ -356,7 +369,8 @@ Items 1 to 4 are done and on `dev`. 5 to 7 are judgement calls that can wait.
 1. **How much of section C goes in?** #95, #73, #29 and #89 are on `dev`; #96 is fixed and closed;
    #70 needed no fix (shipped in v2.5.25, now has the regression test it was missing). What is
    left of this decision: only #43 (recommend folding into the packaging step).
-2. **Are the section D pull requests resolved before or after the tag?** Recommendation: before.
+2. **~~Are the section D pull requests resolved before or after the tag?~~ DECIDED (2026-11-27):
+   neither — they are left as they are.** So are #6 and #43 (decision 1's leftover).
 3. **~~Does `--update` keep the user's CRLF?~~ DONE (2026-10-25): yes, see F.2.** This one is a release blocker in the
    sense that it changes what a shipped feature does to a file the user owns, and it is much
    cheaper to settle now than to change again in 2.5.27. Recommendation: exempt the fixits output
