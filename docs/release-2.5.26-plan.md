@@ -179,19 +179,29 @@ Ordered; each step depends on the one before it.
    2026-11-27. The licence wording was already in (`baeb486`) and the badges already point at the
    kept AppVeyor project. Fixed the autotest table (passing was 694, really 703: 715 run − 12 xfail)
    and wrote "CMake 3.16 or newer".
-4. Green AppVeyor run on `dev` with the final content (ctest gate plus the autotest job).
-5. Merge `dev` into `master`; tag `v2.5.26`.
-6. GitHub release. v2.5.25 had **one** asset, `win_flex_bison-2.5.25.zip`, holding **Win32
+4. ~~Green AppVeyor run on `dev` with the final content (ctest gate plus the autotest job).~~ Done
+   2026-11-27: build 1.0.191 on `a750afa`, all 10 jobs green.
+5. ~~Merge `dev` into `master`; tag `v2.5.26`.~~ Done 2026-11-27: `master` fast-forwarded to
+   `a750afa`, lightweight tag `v2.5.26` (like the earlier tags), both pushed.
+6. Done 2026-11-27: https://github.com/lexxmark/winflexbison/releases/tag/v2.5.26, one asset
+   `win_flex_bison-2.5.26.zip` (Win32/Release, static CRT; sha256
+   `d6b348e63ef2a1101298ace92f70db4ce917af9ac85afd4e822bea9aa7f9e18a`). Original step:
+   GitHub release. v2.5.25 had **one** asset, `win_flex_bison-2.5.25.zip`, holding **Win32
    (x86) exes with the static CRT** (checked 2026-11-27), and the release body was the changelog
    section. Do the same: take the zip from the **VS2022 / Win32 / Release** AppVeyor cell (CI
    configures with `USE_STATIC_RUNTIME=ON`) and rename it to `win_flex_bison-2.5.26.zip`. A tag
    build names every cell's zip `win_flex_bison-v2.5.26.zip`, with a `v` and eight different
    builds under one name, so do not upload those as they are. The `win_flex_bison-latest.zip`
    convention is from the SourceForge days; v2.5.25 had no such asset, so nothing to keep.
-7. Chocolatey package refresh (#93): `chocolatey/tools/chocolateyInstall.ps1` URL and sha256 of
+7. Chocolatey part done 2026-11-27: `winflexbison3` 2.5.26.20261127 pushed, waiting on moderation.
+   The nuspec's `<license>` became `<licenseUrl>` (Chocolatey 2.x rejects `<license>`). The winget
+   manifest (`WinFlexBison.win_flex_bison`, added by a community member) is drafted, not yet sent.
+   Original step: Chocolatey package refresh (#93): `chocolatey/tools/chocolateyInstall.ps1` URL and sha256 of
    the uploaded zip, `<version>` in `winflexbison3.nuspec`, then `choco pack`/`choco push` with the
    owner's API key. Then the winget manifest — that is what the reporters on #97 install.
-8. Close #97, #100, #95, #89, #73, #29 and #17 (all open with `done`). #96 is already closed;
+8. ~~Close #97, #100, #95, #89, #73, #29 and #17 (all open with `done`).~~ Done 2026-11-27, closed
+   as completed without comments. #93 (Chocolatey) waits until moderation approves 2.5.26. SourceForge
+   updated the same day: 2.5.26 zip, `win_flex_bison3-latest.zip`, README.txt, default download. #96 is already closed;
    #6 stays open (see B).
 
 ---
