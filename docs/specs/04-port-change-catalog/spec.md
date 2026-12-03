@@ -445,6 +445,47 @@ the traversal must be refused and write nothing, the `--html` tool must ignore t
 sentinel, and a legitimate grammar must still build. It failed in both CVE directions before the
 fix.
 
+### 6k. gnulib `windows-spawn.c` fd probe *(fills a gap the port left open — re-apply on every gnulib re-vendor)*
+
+`win_bison --html` starts `xsltproc` through gnulib's `execute()` → `spawnpvech()`. Before that,
+`init_inheritable_handles()` in **`common/m4/lib/windows-spawn.c`** asks `_get_osfhandle()` about
+every fd up to `_getmaxstdio()` (512). The CRT only has slots for the fds it has handed out (64 at
+first), and for a higher fd the call is an "invalid parameter":
+
+- **Release:** the default handler kills the process, exit `0xC0000409`. Shipped that way in
+  2.5.25 and 2.5.26 — `--html` crashed whenever an `xsltproc` was on `PATH`.
+- **Debug:** the CRT first shows an assert dialog (`osfinfo.cpp`, `fh < _nhandle`) and waits for a
+  click. On CI nobody clicks, so the job hangs: that is how the clang-cl Debug job on GitHub
+  Actions found it (its runner has an `xsltproc`; AppVeyor's does not, and neither do most dev
+  boxes, which is why it stayed hidden).
+
+Upstream has the same code, still unchanged on gnulib master as of 2026-12. Upstream avoids the
+crash through gnulib's `msvc-nothrow` / `msvc-inval` modules (`GNULIB_MSVC_NOTHROW`,
+`HAVE_MSVC_INVALID_PARAMETER_HANDLER`), which the port never vendored or configured. Turning them on
+would not be enough anyway: the Debug CRT asserts *before* any invalid-parameter handler runs.
+
+**The patch:** a `probe_osfhandle()` wrapper near the top of `windows-spawn.c`, under
+`#if defined _MSC_VER && !GNULIB_MSVC_NOTHROW`. For the length of one call it sets a no-op
+*thread-local* invalid-parameter handler and turns off `_CRT_ASSERT` reports, then puts both back.
+The two `_get_osfhandle (fd)` calls in `init_inheritable_handles()` go through it. Nothing else in
+the file changes. The other `_get_osfhandle` calls in `execute.c` are left alone: they only see
+fds that are open (`NUL`, or 0–2).
+
+Reach: only code that spawns a program — bison's `--html` and m4's `syscmd`/`esyscmd` (which
+bison's skeletons do not use). Bison's own m4 runs in-process (category 5), not through this path.
+
+**Replay:** after re-vendoring gnulib, check whether `init_inheritable_handles()` still probes up
+to `_getmaxstdio()`. If it does, re-apply the wrapper. If the port ever starts building
+`msvc-nothrow`, the `#if` steps aside for Release, but keep the `_CRT_ASSERT` part for Debug.
+`winflexbison.grammar_security` is the safety net: it puts a fake `xsltproc`
+(`tests/winflexbison/fake_xsltproc.c`, built into its own folder) first on `PATH`, so the spawn
+always really happens. It then requires that the fake ran and that `win_bison` exited 0 or 1, not
+a crash code, with a 60 s timeout so a Debug dialog fails the test instead of hanging the job.
+Without the patch it fails both ways (Release: `0xC0000409`; Debug: timeout).
+
+**Upstream:** not sent. It only matters for MSVC Debug builds upstream, since a configured gnulib
+build gets `msvc-nothrow` for Release.
+
 ## 7. Build-system flags *(mechanical)*
 
 In the CMake tree (see [../../../winflexbison/CMakeLists.txt](../../../winflexbison/CMakeLists.txt)):
@@ -505,7 +546,7 @@ diff -ru "$ROOT/upstream/gnulib/lib" "$ROOT/winflexbison/common/m4/lib" > "$OUT/
 > are approximate — expect "only in" noise from the reorg and from vendored files that were dropped.
 > The **signal** is the per-file hunks in the hand-maintained files (categories 3–6): `filter.c`,
 > `output.c`, `flexdef.h`, `tables.c`, `main.c`, the two `config.h`, `app_path.c`, `relocatable.c`,
-> `m4.c`. Focus the review there.
+> `m4.c`, `windows-spawn.c` (6k). Focus the review there.
 
 Regenerating these diffs (against the OLD baseline) at the start of an upgrade confirms the catalog
 above still matches reality before you touch anything.
