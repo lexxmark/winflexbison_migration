@@ -69,10 +69,12 @@ VS2022/x64/Release, and `matrix.allow_failures` makes them non-gating, so they g
 green build rather than hiding the exit code. The suite is split across those two jobs by group
 range (`WFB_AT_RANGE`, `-490` and `491-`) because all 776 groups in one job hit AppVeyor's
 60-minute per-job wall; each half runs ~35 min including setup. GitHub Actions (`.github/workflows/os_windows.yaml`) builds with `clang-cl`
-via Ninja. AppVeyor runs the CTest gate in **every build cell** (~19s each; the test executables
-are built there anyway) and skips it in the autotest job; packaging happens in `after_test` — also
-skipped in the autotest job — so a failing test produces no zip. GitHub Actions only
-configures/builds/packages.
+via Ninja, using the clang-cl that ships with the runner's Visual Studio (found via `vswhere`), not
+a pinned LLVM: MSVC's C++ headers reject a clang older than they expect (STL1000), which broke the
+job when it pinned LLVM 21. AppVeyor runs the CTest gate in **every build cell** (~19s each; the
+test executables are built there anyway) and skips it in the autotest job; packaging happens in
+`after_test` — also skipped in the autotest job — so a failing test produces no zip. GitHub
+Actions runs the same CTest gate after its build, then packages.
 
 The build is warning-free and two things keep it that way. The test targets compile with `/WX`
 (set at directory scope in `tests/CMakeLists.txt`, behind `WFB_TESTS_WERROR`, default ON), so a
