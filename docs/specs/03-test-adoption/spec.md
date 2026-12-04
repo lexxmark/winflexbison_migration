@@ -123,7 +123,14 @@ Phase 5 finalizes the flex suite:
 **Intentionally excluded on MSVC:** `pthread.pthread` (needs a POSIX pthreads lib) and `options.cn`
 (a `sh` option-conformance script, not a scanner).
 
-**The flex suite is complete: 112/112 green** under VS2022 x64 Release. The one product-level gap
+**The flex suite is complete: 112/112 green** under VS2022 x64 Release.
+
+**Flex 2.7.16 (#110):** the suite above (2.6.4's) still passes unchanged against the 2.7.16 port.
+Upstream's 12 `*_c99` tests for the new c99 back end were added verbatim (`FLEX_C99_TESTS` in
+`tests/flex/CMakeLists.txt`, label `c99`). `scan_length_c99` includes upstream's `scan_length.h`,
+which wants `<unistd.h>` for its `mmap` check; a stub in `tests/flex/shim_unistd/`, on that one
+test's include path only, lets it take its no-`mmap` path. The rest of the 2.7.16 suite (it grew
+from 118 to 235 entries) is not adopted yet. The one product-level gap
 surfaced is the serialized-tables `<netinet/in.h>` include (see Phase 4), worked around with a test
 shim and tracked as a candidate port fix in [04](../04-port-change-catalog/spec.md).
 

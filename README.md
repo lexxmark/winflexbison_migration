@@ -69,7 +69,7 @@ Each mirror sits at the exact tag matching the version currently vendored in the
 
 | Component | Upstream | Ref | Commit |
 |---|---|---|---|
-| `upstream/flex` | github.com/westes/flex | `v2.6.4` | `ab49343` |
+| `upstream/flex` | github.com/westes/flex | `v2.7.16` | `7c64ff5` |
 | `upstream/bison` | github.com/akimd/bison | `v3.8.2` | `9beba19` |
 | `upstream/m4` | git.savannah.gnu.org/git/m4 | `v1.4.19` | `445afe0` |
 | `upstream/gnulib` | git.savannah.gnu.org/git/gnulib | bison-side pin | `7818455` |

@@ -12,7 +12,7 @@ winflexbison_migration\   ← workspace repo (this checkout)
 ├─ winflexbison\   ← the project (submodule)
 ├─ docs\specs\     ← this playbook
 └─ upstream\       ← baseline mirrors (submodules; no content in the project's history)
-   ├─ flex\        westes/flex     @ v2.6.4
+   ├─ flex\        westes/flex     @ v2.7.16  (full history; v2.6.4 tag for the old baseline)
    ├─ bison\       akimd/bison     @ v3.8.2   (carries tests/*.at)
    ├─ m4\          savannah/m4     @ v1.4.19
    └─ gnulib\      savannah/gnulib @ bison-pin (default); m4-pin also fetched
@@ -28,7 +28,7 @@ from a fresh `git clone --recurse-submodules` of the workspace, and the working 
 
 | Subfolder | Upstream | Ref | Resolved SHA |
 |---|---|---|---|
-| `upstream/flex` | github.com/westes/flex | `v2.6.4` | `ab49343b08c933e32de8de78132649f9560a3727` |
+| `upstream/flex` | github.com/westes/flex | `v2.7.16` | `7c64ff56ce6c2fe0a36e84b9cb280d6830d47e4f` |
 | `upstream/bison` | github.com/akimd/bison | `v3.8.2` | `9beba1919cad5dd08b0cac277c27896808719e4b` |
 | `upstream/m4` | git.savannah.gnu.org/git/m4 | `v1.4.19` | `445afe00b62d8a7bee109faf3b96edf0c97b7a85` |
 | `upstream/gnulib` (bison-side) | git.savannah.gnu.org/git/gnulib | — | `7818455627c5e54813ac89924b8b67d0bc869146` |
@@ -45,7 +45,7 @@ cd <workspace-root>          # the winflexbison_migration checkout
 mkdir -p upstream && cd upstream
 
 # flex / bison / m4 — shallow clone at the exact tag
-git clone --branch v2.6.4  --depth 1 https://github.com/westes/flex.git       flex
+git clone --branch v2.7.16 --depth 1 https://github.com/westes/flex.git       flex
 git clone --branch v3.8.2  --depth 1 https://github.com/akimd/bison.git       bison
 git clone --branch v1.4.19 --depth 1 https://git.savannah.gnu.org/git/m4.git  m4
 
@@ -69,7 +69,7 @@ To diff against the **m4-side** gnulib (for `common/m4/lib`), switch the same cl
 ## Verifying a baseline is correct
 
 ```sh
-git -C upstream/flex  describe --tags   # v2.6.4
+git -C upstream/flex  describe --tags   # v2.7.16
 git -C upstream/bison describe --tags   # v3.8.2
 git -C upstream/m4    describe --tags   # v1.4.19
 git -C upstream/gnulib rev-parse HEAD   # 7818455627c5e54813ac89924b8b67d0bc869146
@@ -87,22 +87,26 @@ git -C upstream/gnulib rev-parse HEAD   # 7818455627c5e54813ac89924b8b67d0bc8691
 > ```
 
 **Spot-check the version, not just the tag.** The pitfall this guards against: a clone left on a
-branch tip is the *wrong* tree. For example, a `westes/flex` clone at `master` is ~589 commits past
-`v2.6.4` and contains `src/skeletons.c`, `src/c99-flex.skl`, `src/cpp-flex.skl` — files that do not
-exist at `v2.6.4`. Confirm the baseline is right:
+branch tip is the *wrong* tree. Upstream flex now releases often, so `master` is soon past any tag.
+Confirm the baseline is right by its version stamp:
 
 ```sh
-# at v2.6.4 these MUST be absent; if present, you are on the wrong ref:
-ls upstream/flex/src/skeletons.c upstream/flex/src/c99-flex.skl 2>/dev/null && echo "WRONG REF"
+# must print the vendored version (2.7.16); anything else is the wrong ref:
+grep -m1 AC_INIT upstream/flex/configure.ac
 ```
 
 ## Adding the NEW target version during an upgrade
 
-When adopting version *N+1*, keep the old baseline (needed to confirm the current patch set) and
-add the new one alongside. Two equivalent options:
+When adopting version *N+1*, you need both the old baseline (to confirm the current patch set) and
+the new one. Keep **one** mirror per component and move it:
 
-- **Second clone** — `git clone --branch <newtag> … upstream/flex-<newver>` (simplest, isolated).
-- **Worktree** — `git -C upstream/flex fetch --tags && git -C upstream/flex worktree add ../flex-<newver> <newtag>` (shares object store, faster/smaller).
+- `git -C upstream/flex fetch --unshallow --tags`, then `git -C upstream/flex checkout <newtag>`
+  and commit the new gitlink with the upgrade. The old tree is still there by tag:
+  `git -C upstream/flex diff <oldtag> <newtag> -- src`, or `git -C upstream/flex show
+  <oldtag>:src/main.c`. For a side-by-side tree, add a temporary worktree
+  (`git -C upstream/flex worktree add ../flex-<oldver> <oldtag>`) and remove it afterwards.
+- Done this way for flex 2.6.4 → 2.7.16 (#110). A second permanent submodule was tried and dropped:
+  it only duplicated what the tags already give.
 
 For each new component version, **re-run the gnulib submodule recovery** (`git ls-tree <newtag>
 gnulib`) to pin the new gnulib commit, and record every new tag→SHA in

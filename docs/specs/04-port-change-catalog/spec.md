@@ -35,23 +35,55 @@ to bootstrap:
 
 | Tool | Committed generated file | Generated from |
 |---|---|---|
-| Flex | `flex/src/scan.c` | `scan.l` |
-| Flex | `flex/src/parse.c`, `parse.h` | `parse.y` |
-| Flex | `flex/src/skel.c` | `flex.skl` via `mkskel.sh` |
+| Flex | `flex/src/scan.c` | `scan.l`, by `win_flex` itself (below) |
+| Flex | `flex/src/parse.c`, `parse.h` | `parse.y` — taken from the flex release tarball |
+| Flex | `flex/src/FlexLexer.h` | `FlexLexer.h.in` — taken from the release tarball (configure fills in the version) |
+| Flex | `flex/src/cpp-flex.h`, `c99-flex.h`, `go-flex.h` | `<lang>-flex.skl` via `flex/mkskel.py` |
+| Flex | `flex/src/flexlexer-flex.h` | `FlexLexer.h` via `flex/mkskel.py` |
 | Bison | `bison/src/parse-gram.c`, `parse-gram.h` | `parse-gram.y` |
 | Bison | `bison/src/scan-gram.c`, `scan-code.c`, `scan-skel.c` | the `.l` files |
 
 **Replay:** regenerate from the new upstream (with a bootstrap flex/bison/m4), then re-apply any
-in-generated-file port touches (e.g. the flex `--wincompat` emission lands inside `scan.c`/`skel.c`
-string tables — those follow automatically once category 4 is in the skeleton source).
+in-generated-file port touches (e.g. the flex `--wincompat` emission lands inside `scan.c` and the
+skeleton headers — those follow automatically once category 4 is in the skeleton source).
+
+**Flex recipe** (as used for 2.7.16):
+
+1. Take `parse.c`, `parse.h`, `scan.c` and `FlexLexer.h` from the release tarball
+   (`gh release download vX.Y.Z -R westes/flex`, check `SHA256SUMS`). Its other `src/` files match
+   the git tag; check that with `diff -r --strip-trailing-cr`.
+2. **Skeleton headers:** `python flex/mkskel.py`. It does what upstream's `src/mkskel.sh` and the
+   `flexlexer-flex.h` rule in `src/Makefile.am` do, without sh or sed, reads the version from
+   `flex/src/config.h`, and feeds m4 LF copies of its inputs (a CRLF checkout would otherwise put
+   `\r` inside the string literals). It needs GNU m4 (MSYS2's is found by default). Its output
+   matched upstream's `mkskel.sh` byte for byte on the pristine 2.7.16 sources. Re-run it after any
+   edit to a `.skl` file, `flexint_shared.h`, `tables_shared.h`, `tables_shared.c` or
+   `FlexLexer.h` — win_flex reads the compiled-in headers, never the `.skl` files.
+3. **`scan.c`:** the tarball's copy includes `<unistd.h>`, so build `win_flex` once with that line
+   swapped for `<io.h>` by hand, then regenerate it with the port's own tool, the way upstream's
+   stage-1 build does:
+   `cd flex/src && win_flex --wincompat -o scan.c -t scan.l | tr -d '\r' > scan.c.new`, move it over
+   `scan.c`, rebuild, and run it again — the second run must reproduce `scan.c` byte for byte.
+   For 2.7.16 the result matched the tarball's `scan.c` except for the `--wincompat` block and the
+   `#line` numbers it shifts.
+
+**MSYS2 sed is fine.** An earlier note here said MSYS2's sed 4.9 corrupts `mkskel.sh`'s escaping
+pass. It does not: running `mkskel.sh` from a script file gives correct output. The corruption came
+from typing the command through a tool that collapses `\\` to `\`.
 
 **Bison build note (do not "fix"):** `bison/CMakeLists.txt` excludes `scan-code.c`, `scan-gram.c`,
 `scan-skel.c` from direct compilation because each is `#include`-d by a thin wrapper TU
 (`scan-code-c.c`, `scan-gram-c.c`, `scan-skel-c.c`). This is intentional and mirrors upstream.
 
-## 3. Hand-written MSVC `config.h` ×2 *(hand-maintained)*
+## 3. Hand-written MSVC `config.h` ×3 *(hand-maintained)*
 
 Replace autoconf-generated config. **These are the primary porting artifacts.**
+
+- `flex/src/config.h` — small: `PACKAGE`/`VERSION` strings, `HAVE_STDBOOL_H`, `HAVE_LIMITS_H`,
+  `HAVE_LOCALE_H`, `HAVE_DECL___FUNC__`, and `strcasecmp` → `_stricmp`. Only what flex's sources
+  test; `flex/CMakeLists.txt` defines `HAVE_CONFIG_H` so `flexdef.h` includes it. New with flex
+  2.7.16, whose `version.h` takes `FLEX_VERSION` from `VERSION`; `mkskel.py` reads the version from
+  here too, so **this is the one place the flex version is set**.
 
 - `common/misc/config.h` — the big one. `#include <io.h>`; defines `STDIN/STDOUT/STDERR_FILENO`,
   `ssize_t`; stubs the entire gnulib `_GL_ATTRIBUTE_*` family, `_Static_assert`, `_Noreturn`,
@@ -71,21 +103,32 @@ There is **no `unistd.h` shim file**. Two mechanisms instead:
 - Build-time: `common/misc/config.h` pulls `<io.h>` and defines the `*_FILENO` macros.
 - Emit-time: flex's `--wincompat` option makes **generated scanners** emit `<io.h>` +
   `#define isatty _isatty` / `#define fileno _fileno` instead of `<unistd.h>`. Documented in
-  `winflexbison/UNISTD_ERROR.readme`. The option is wired in `flex/src/main.c` (help text at
-  `main.c:1976`) and its output lives in `flex/src/flex.skl` (→ `scan.c`/`skel.c`).
+  `winflexbison/UNISTD_ERROR.readme`. Wiring: `OPT_WIN_COMPAT` in `options.h`/`options.c`,
+  `ctrl.win_compat` in `flexdef.h`, and in `main.c` the option case plus a
+  `visible_define("M4_YY_WIN_COMPAT")` next to `M4_YY_NO_UNISTD_H`, and the help text. The output
+  lives in `cpp-flex.skl` (the default C/C++ back end) and `c99-flex.skl` (`--emit=c99`; it had no
+  way at all to leave `<unistd.h>` out). The Go back end is not covered.
 
-**Replay:** ensure the `--wincompat` block survives in the new `flex.skl`; regenerate `scan.c`/
-`skel.c`.
+**Replay:** ensure the `M4_YY_WIN_COMPAT` blocks survive in both skeletons; re-run
+`flex/mkskel.py` and regenerate `scan.c`.
 
 ## 5. In-process subprocess replacement *(hand-maintained — deepest logic rewrites)*
 
 POSIX `fork`/`pipe`/`exec` pipelines don't exist on MSVC; both are replaced with temp-file /
 in-process equivalents.
 
-- **flex filter chain** — `flex/src/filter.c`. Upstream's `pipe()`/`fork()`/`execvp()` body is
-  wrapped in `#if 0 … #endif` (lines **257–327**; a second `#if 0` block at **107–161**) and
-  replaced with a temp-file implementation using `<io.h>`/`<process.h>` and
-  `add_tmp_dir()` (line **43**, honoring `FLEX_TMP_DIR`).
+- **flex filter chain** — `flex/src/filter.c` and `main.c`. Upstream forks one process per filter
+  and connects them with pipes. The port runs the same filters one after another in-process, each
+  reading the previous one's output from a delete-on-close temp file (`mkstempFILE`). `struct
+  filter` gains `in_file`/`out_file`, `filter_apply_chain` takes the two files, and
+  `filter_create_ext` and upstream's fork/pipe body sit in `#if 0` blocks. `filter_tee_header`
+  writes the header branch to its own temp file and runs the rest of the chain over it.
+  `filter_m4_p` runs the bundled m4 (`main_m4`, the same one bison uses) in place of the external
+  `m4 -P`. In `main.c`, `initialize_output_filters` builds the chain and points `stdout` at a temp
+  file; `apply_output_filters`, called from `flexend` on success, runs the chain from that file into
+  the output file (or the real stdout for `-t`). `check_options` only picks the output name, and
+  the setjmp/`wait()` code in `flex_main` is in `#if 0`, with `FLEX_EXIT` defined as `exit()`. Every
+  hunk carries a `winflexbison:` comment.
 - **bison → m4** — `bison/src/output.c`. Upstream opens a bidirectional pipe to an external `m4`;
   winflexbison declares `main_m4(...)` (line **724**), writes the m4 program to a temp file
   (`pid_tempname("~m4_in_")`, line **817**), calls the **bundled** m4 in-process (line **840**),
@@ -98,13 +141,21 @@ in-process equivalents.
 **Replay:** these are the highest-risk merges — diff the new upstream `filter.c` / `output.c`
 carefully; the surrounding upstream code often changes around the `#if 0` regions.
 
-## 6. Scattered `#ifdef _MSC_VER` blocks *(hand-maintained — small)*
+## 6. Small flex source edits *(hand-maintained — small)*
 
-Very few, **flex only** (bison proper has **zero** inline ifdefs):
-- `flex/src/flexdef.h:44-46` — `#if _MSC_VER < 1900` `#define snprintf _snprintf` (pre-VS2015).
-- `flex/src/tables.c:39-41` — `htonl`/`htons` via `_byteswap_ulong`/`_byteswap_ushort`.
-- `flex/src/main.c:181-182` — `_setmode(_fileno(stdout/stderr), _O_BINARY)` for binary stdio; plus
-  `<io.h>`/`<process.h>` includes and the `--wincompat` help text (`main.c:1976`).
+Flex only (bison proper has **zero** inline ifdefs). Each carries a `winflexbison:` comment, so
+`grep -rn winflexbison: flex/src` lists them all:
+- `flexdef.h` — `<io.h>` in place of `<unistd.h>`; `<sys/wait.h>` and `<strings.h>` dropped.
+- `tables.c` — `htonl`/`htons` via `_byteswap_ulong`/`_byteswap_ushort` (no `<netinet/in.h>`).
+- `misc.c` — flex's own `xstrdup` in `#if 0`; gnulib's from `winflexbison_common` is used, and
+  two definitions clash at link time.
+- `main.c` — `_setmode(_fileno(stdout/stderr), _O_BINARY)` when `WINFLEXBISON_BINARY_OUTPUT=Y`;
+  output, header, tables and backing-up files opened `"wb"`; `program_name` is `basename2(argv[0])`,
+  which drops the directory and finds C++ mode from a `+` before the extension (`win_flex+.exe`).
+- `main.c`, `--version` — prints `program_name`, i.e. `win_flex.exe 2.7.16`. Flex 2.7 hard-codes
+  `flex`/`flex++` there; CMake's `FindFLEX` finds the version after the executable's own name, so
+  upstream's wording would break it.
+- The pre-VS2015 `snprintf` → `_snprintf` define in `flexdef.h` is gone: VS2017 is the minimum.
 
 **Replay:** these are self-contained; re-apply verbatim to the same functions in the new flex.
 
@@ -158,7 +209,13 @@ Both tools replace the Unix `fork`+`pipe` filter/m4 machinery with real temp fil
 without admin). Keep:
 
 - `common/misc/pid_tempname.c` — temp names include `_getpid()` so **concurrent** win_flex/win_bison
-  invocations get unique names (the documented race the port fixes). Honors `FLEX_TMP_DIR`/`TEMP`.
+  invocations get unique names (the documented race the port fixes). The folder is whatever
+  `_tempnam(NULL, …)` picks: `TMP`, and only `TMP` — `TEMP` is never read. With `TMP` unset or
+  pointing at a missing folder, it falls back to the root of the current drive (`\`), which
+  usually needs admin rights (checked with a probe, 2026-12-04). Windows sets `TMP` and `TEMP` to
+  the same folder by default, so this only bites where `TMP` was removed. **`FLEX_TMP_DIR` does nothing**, despite the changelog
+  entry that added it: its only implementation, `add_tmp_dir()` in the old `filter.c`, was never
+  called, and the 2.7.16 replay dropped it.
 - **Delete-on-close** (MSVC `"D"` fopen flag) for the intermediate temp files, so they are removed
   when the handle closes — including on crash/kill — with no manual tracking:
   `flex/src/filter.c` `mkstempFILE`, `flex/src/main.c` `flex_temp_out_main` (`freopen … "w+D"`),
@@ -202,26 +259,12 @@ change quietly recompiled the previous run's output. `tests/CMakeLists.txt` now 
 `bison/data/*` into `WFB_BISON_SKELETONS` and every `win_bison` custom command lists it in
 `DEPENDS`. A newly *added* skeleton file still needs a cmake re-run.
 
-### 6d. Flex skeleton divergence (`flex/src/flex.skl`) *(backport — retires on the next flex upgrade)*
+### 6d. Flex `LexerInput` `gcount()` cast *(retired with flex 2.7.16)*
 
-One line, and it is a **backport of an upstream fix that postdates 2.6.4**, not a Windows-only
-patch:
-
-- `flex.skl`, `yyFlexLexer::LexerInput` — `return (int)yyin.gcount();` instead of
-  `return yyin.gcount();` (#73). `gcount()` returns `std::streamsize`, 64-bit under MSVC x64, so
-  returning it as `int` warns C4244 at the project's own `/W3` in every generated C++ scanner. The
-  `read()` above it is bounded by `max_size`, an `int`, so the value always fits. Upstream flex
-  fixed it the same way in `b198864a` (2021-06-22, now `src/cpp-flex.skl` after upstream split the
-  skeleton), so a re-vendor of any flex newer than 2.6.4 brings it in and this entry can be dropped.
-
-**Pairing:** the skeleton is compiled into `flex/src/skel.c` (category 2), and win_flex reads the
-embedded copy, not `flex.skl` — so an edit to `flex.skl` alone changes nothing. Both files carry the
-line and must move together: `flex.skl:1533` and `skel.c:1974`.
-
-**Replay:** after re-vendoring flex, grep the new skeleton for `gcount` — if it already reads
-`(int)yyin.gcount();`, nothing to do. `flex.cxx_batch_lexer_input` in the CTest suite fails if it is
-lost. Note the affected line only exists in the non-interactive branch of `LexerInput`, and flex
-generates interactive scanners by default — the test therefore regenerates `cxx_basic.ll` with `-B`.
+Was a backport: `return (int)yyin.gcount();` in `yyFlexLexer::LexerInput` (#73, C4244 on x64).
+Upstream made the same change in `b198864a` (2021), and flex 2.7.16's `cpp-flex.skl` has it, so
+the port no longer carries anything here. `flex.cxx_batch_lexer_input` stays as the guard (it
+regenerates `cxx_basic.ll` with `-B`, because the line is only in the non-interactive branch).
 
 ### 6e. Bison `lalr.c` trace format *(bug fix — send upstream)*
 
@@ -275,64 +318,13 @@ added an MSVC arm, drop this entry.
 **Upstream:** worth offering as-is. It fills a branch upstream left open and changes nothing for
 GCC or clang.
 
-### 6g. Flex `flexint_shared.h` split *(backport — retires on the next flex upgrade)*
+### 6g. Flex `flexint_shared.h` split *(retired with flex 2.7.16)*
 
-A new header plus two small edits. Like 6d this is a **backport of an upstream fix that postdates
-2.6.4**, not a Windows-only patch.
-
-- new `flex/src/flexint_shared.h` — the `flex_int8_t` … `flex_uint32_t` typedefs, taken from
-  upstream master verbatim. It picks `<cstdint>` for C++11, `<inttypes.h>` for C99, and
-  `<stdint.h>` for `_MSC_VER >= 1600`; only if none of those apply does it fall back to
-  hand-rolled typedefs.
-- `flex/src/flexint.h` — keeps the `FLEXINT_H` guard and the limit macros (`INT8_MIN` …
-  `SIZE_MAX`), but now gets its typedefs from `#include "flexint_shared.h"`. Also matches upstream
-  master. Only `flexdef.h` includes it, so this is flex's own build and nothing else.
-- `flex/src/flex.skl:234` — the `m4preproc_include` there now names `flexint_shared.h` instead of
-  `flexint.h`.
-
-That last line is the actual fix for #29. Before it, every generated scanner carried the whole of
-`flexint.h`, limit macros included. MSVC never defines `__STDC_VERSION__` in C++ mode, so the
-non-C99 branch always ran, and `<iostream>` a few lines later pulled in the SDK's `<stdint.h>`,
-which defines the same nine macros — C4005 ×9 in every C++ scanner MSVC compiles. Generated
-scanners never referenced the limit macros, so dropping them costs nothing.
-
-**Pairing:** same trap as 6d — the skeleton win_flex actually reads is the copy compiled into
-`flex/src/skel.c`, so `flex.skl` and `skel.c` must move together.
-
-**Regenerating `skel.c`:** upstream's `src/mkskel.sh` does not work as-is on this machine. MSYS2's
-sed 4.9 reads its escaping pass `s/[\\"]/\\&/g` as `s/[\\"]/\&/g`, so every `\"` in the generated
-string table comes out as a bare `&` — a silently corrupt `skel.c`. Do the escaping outside sed
-(a short Python port of the script works). Two further points, both learned the hard way:
-
-- feed m4 **LF** copies of `flex.skl`, `flexint.h`, `flexint_shared.h`, `tables_shared.h` and
-  `tables_shared.c`. Several of those are CRLF in a normal Windows checkout, and the `\r` ends up
-  inside the `skel.c` string literals.
-- check the result by first regenerating from the *unmodified* sources: it must reproduce the
-  committed `skel.c` byte for byte before you trust it with a change.
-
-**Upstream commits.** The change landed in four steps, all in `westes/flex`:
-
-| Commit | Date | What |
-|---|---|---|
-| [`5574881`](https://github.com/westes/flex/commit/5574881ff4c9b08c73b6acc0087d6046c2b48de5) | 2018-03-08 | the fix — adds `src/flexint_shared.h` and edits `flex.skl`, `flexint.h`, `Makefile.am`. The same three edits this entry makes |
-| [`e1f6b4a`](https://github.com/westes/flex/commit/e1f6b4a26399b0e7849fd646fe5ee690231b32d4) | 2018-03-08 | more compatible typedefs in the shared header |
-| [`98018e3`](https://github.com/westes/flex/commit/98018e3f58d79e082216d406866942841d4bdf8a) | 2018-03-19 | the `YYFLEX_INTTYPES_DEFINED` include guard |
-| [`8ab4ea7`](https://github.com/westes/flex/commit/8ab4ea7364641bf498ea2fc8c1078b9f871ae0ba) | 2022-06-17 | the `__cplusplus >= 201103L` / `<cstdint>` arm |
-
-`5574881` is the one to cite. The other three only refine the shared header, and since we took
-upstream master's current `flexint_shared.h` verbatim, all four are already in.
-
-Nothing needs offering upstream — this is a backport, not a new fix. Note PR #309, which the
-issue #29 thread points at, is **closed, not merged**; read these commits instead.
-
-Why the port never picked it up on its own: flex 2.6.4 was tagged 2017-05-06, the fix is from
-2018-03-08, and there has been no flex release since. Anyone building a C++ scanner with MSVC
-against a released flex still hits this.
-
-**Replay:** after re-vendoring flex, check whether `src/flexint_shared.h` exists upstream and
-whether the skeleton includes it. Any flex newer than 2.6.4 should already have it, and this entry
-can be dropped. `flex.flexint_h_stdint_cxx` in the CTest suite fails if the fix is lost;
-`flex.flexint_h_stdint` (the C scanner) does not — it passes either way.
+Was a backport of upstream `5574881` (2018) and three follow-ups: a generated scanner now includes
+only `flexint_shared.h` (the `flex_int*_t` typedefs), not all of `flexint.h`, whose limit macros
+clashed with the SDK's `<stdint.h>` — C4005 ×9 in every C++ scanner MSVC compiled (#29). Flex
+2.7.16 ships the split, so nothing is carried. `flex.flexint_h_stdint_cxx` stays as the guard;
+`flex.flexint_h_stdint` (the C scanner) passes either way.
 
 ### 6h. Bison D skeleton fixes (`d.m4`, `lalr1.d`) *(backport — retires on the next bison upgrade)*
 
@@ -376,44 +368,16 @@ new case, but its D groups skip: `run.sh` sets `BISON_DC_WORKS=false`.
 `private class YYLexer: Lexer`. Any bison newer than 3.8.2 will, and this entry can be dropped
 whole — the tests stay and keep passing.
 
-### 6i. Flex `inline` on the generated `yywrap` *(bug fix — send upstream)*
+### 6i. Flex `inline` on the generated `yywrap` *(retired with flex 2.7.16)*
 
-One word, in one string literal, in one file.
-
-- `flex/src/main.c` (~line 1769) — the `!do_yywrap` arm of the `C_plus_plus` block emits
-  `"\ninline int yyFlexLexer::yywrap() { return 1; }"`. Upstream emits the same line without
-  `inline`.
-
-Flex writes its prolog once per **output stream**. With `%option c++ noyywrap` *and* a generated
-header, that definition therefore lands in both the `.cc` and the header, and any program that
-includes the header and links the scanner has the symbol twice:
-
-```
-ScannerX.obj : error LNK2005: "public: virtual int __cdecl yyFlexLexer::yywrap(void)"
-               already defined in main.obj
-```
-
-`inline` makes the duplicate legal — the two definitions are byte-identical, so the linker folds
-them. It needs all three options at once; drop any one and nothing goes wrong, which is why it
-went unreported for so long and why no upstream test covers it.
-
-Landed as `b2d5968` (2021-01-07) for issue #70 and shipped in v2.5.25, but it was catalogued only
-in 2026 — it sat as an uncovered one-word divergence for five years. `tests/flex/` now carries
-`flex.cxx_noyywrap_header`, which links a generated scanner against a second translation unit that
-includes the generated header; the assertion is the link step itself, so a regression fails the
-build rather than a test.
-
-**Replay:** after re-vendoring flex, re-apply the `inline`. This is the single most re-vendorable
-change in the catalog — one word inside a quoted string, invisible to any diff that skims for
-structure. `flex.cxx_noyywrap_header` is the safety net: if the word goes missing the test target
-will not link.
-
-**Upstream:** not yet sent. Upstream tracker is
-[westes/flex#472](https://github.com/westes/flex/issues/472). Note that `inline` is the minimal
-fix, not the clean one — the clean fix is to stop emitting a *definition* into the header at all,
-since `yywrap` is already declared `virtual` in `FlexLexer.h` and the header needs nothing. That is
-a change to how flex splits header from implementation, which is why this port carries the one-word
-version instead.
+Was a one-word port fix (`b2d5968`, 2021, issue #70): with `%option c++ noyywrap` and
+`--header-file`, flex wrote `int yyFlexLexer::yywrap() { return 1; }` into both the `.cc` and the
+header, and a program that included the header failed to link (LNK2005); `inline` made the
+duplicate legal. Flex 2.7.12 changed what `--header-file` means for C++ (upstream #483): the
+header file now holds `FlexLexer.h` itself, and the stub is emitted by `cpp-flex.skl` into the `.cc`
+only. So there is no duplicate to fix and the `inline` was not re-applied. `flex.cxx_noyywrap_header`
+still links a second translation unit that includes the generated header, so a regression fails the
+build.
 
 ### 6j. Bison grammar-as-untrusted-input hardening *(backport — retires on the next bison upgrade)*
 
@@ -486,6 +450,43 @@ Without the patch it fails both ways (Release: `0xC0000409`; Debug: timeout).
 **Upstream:** not sent. It only matters for MSVC Debug builds upstream, since a configured gnulib
 build gets `msvc-nothrow` for Release.
 
+### 6l. Flex 2.7.16 MSVC / clang-cl fixes *(bug fixes — send upstream)*
+
+Found while porting 2.7.16. None is Windows-specific in kind: they are LLP64 width mismatches,
+non-standard C that GCC accepts, and plain slips. Each is marked `winflexbison:`.
+
+In the **skeletons**, so they reach every user's generated scanner (found by the `/WX` test build):
+
+- `cpp-flex.skl`, C `yyread` — `result = (int) n;`. `n` is a `yy_size_t` bounded by `max_size`,
+  an `int`; without the cast every interactive C scanner warns C4267 on x64.
+- `cpp-flex.skl`, C++ `yyread` — `LexerInput( (char *) buf, (int) max_size )`. `max_size` is a
+  `size_t` and `LexerInput` takes an `int` (C4267 on x64, every C++ scanner).
+- `c99-flex.skl` — `const int YY_BUF_SIZE = 2 * YY_READ_BUF_SIZE;` at file scope is not C: a
+  `const int` is not a constant expression. GCC and clang accept it as an extension; MSVC rejects
+  it (C2099), so **no c99 scanner compiled with MSVC at all**. The port spells the value out under
+  the same `#if BUFSIZ` test.
+- `c99-flex.skl` — the same `result = (int) n;`; an unused local `i` in `yy_get_next_buffer`
+  (C4101); and `/* ENDS special functions` was never closed, so it nested into the next comment
+  (clang `-Wcomment`). `go-flex.skl` has the same unclosed comment; left alone, the Go back end is
+  not built here.
+
+In **flex's own sources** (the build must be warning-free for the AppVeyor gate):
+
+- `gen.c` — `"footprint: %ld bytes"` printed a `size_t` (C4477; `long` is 32-bit on Windows): now
+  `%zu`. Same class as bison's 6e.
+- `gen.c` — `MAX(sz, (size_t) …)` compares an `int` with a `size_t`; on Win32, where both are 32
+  bits, that is C4018. `sz` is cast.
+- `main.c` — `visible_define_int(…, ctrl.bufsize)` passes a `size_t` to an `int` (C4267): cast.
+- `filter.c` — unused local `cp` in `filter_fix_linedirs` (C4101): removed.
+- `scan.l` — `int cclval;` is only used under `if (0 && …)`, so MSVC calls it unreferenced
+  (C4101): initialised to 0. `scan.c` is regenerated from it (category 2).
+
+**Replay:** after the next re-vendor, check each site; drop the ones upstream has fixed. The c99
+tests (`flex.*_c99`) and the C++ tests fail to build under `/WX` if a skeleton fix is lost; the
+source fixes show up as warnings in the build log.
+
+**Upstream:** none sent yet. The skeleton ones are the valuable part.
+
 ## 7. Build-system flags *(mechanical)*
 
 In the CMake tree (see [../../../winflexbison/CMakeLists.txt](../../../winflexbison/CMakeLists.txt)):
@@ -518,9 +519,10 @@ ROOT=$(git rev-parse --show-toplevel)
 OUT=$ROOT/docs/specs/04-port-change-catalog/diffs
 mkdir -p "$OUT"
 
-# Flex: vendored vs baseline (exclude committed generated files for the hand-patch view)
-diff -ru "$ROOT/upstream/flex/src" "$ROOT/winflexbison/flex/src" \
-     -x scan.c -x parse.c -x parse.h -x skel.c > "$OUT/flex-src.patch"
+# Flex: vendored vs baseline (exclude committed generated files for the hand-patch view).
+# Every flex hunk is also findable with: grep -rn "winflexbison:" winflexbison/flex/src
+diff -ru --strip-trailing-cr "$ROOT/upstream/flex/src" "$ROOT/winflexbison/flex/src" \
+     -x scan.c -x parse.c -x parse.h -x '*-flex.h' -x FlexLexer.h > "$OUT/flex-src.patch"
 
 # Bison src: vendored vs baseline (exclude generated + the injected config.h)
 diff -ru "$ROOT/upstream/bison/src" "$ROOT/winflexbison/bison/src" \
@@ -545,8 +547,9 @@ diff -ru "$ROOT/upstream/gnulib/lib" "$ROOT/winflexbison/common/m4/lib" > "$OUT/
 > gnulib is split into `common/misc`; m4's gnulib is under `common/m4/lib`). The `diff` roots above
 > are approximate — expect "only in" noise from the reorg and from vendored files that were dropped.
 > The **signal** is the per-file hunks in the hand-maintained files (categories 3–6): `filter.c`,
-> `output.c`, `flexdef.h`, `tables.c`, `main.c`, the two `config.h`, `app_path.c`, `relocatable.c`,
-> `m4.c`, `windows-spawn.c` (6k). Focus the review there.
+> `output.c`, `flexdef.h`, `tables.c`, `main.c`, the skeletons (`cpp-flex.skl`, `c99-flex.skl`),
+> the three `config.h`, `app_path.c`, `relocatable.c`, `m4.c`, `windows-spawn.c` (6k). Focus the
+> review there.
 
 Regenerating these diffs (against the OLD baseline) at the start of an upgrade confirms the catalog
 above still matches reality before you touch anything.
