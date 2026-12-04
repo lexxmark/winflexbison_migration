@@ -37,7 +37,8 @@ The key property: **pass/fail is the scanner's exit code, not golden-output diff
 > **Note (verified against `upstream/flex` @ v2.6.4):** this baseline does **not** use the
 > `.rules`/`ruleset.sh`/`testmaker.m4` machinery found on newer flex `master`. Re-verify the exact
 > mechanism against the target baseline before adopting a newer flex — the file conventions below
-> are v2.6.4's.
+> are v2.6.4's. Flex 2.7.16 does use it; see
+> [Status — flex 2.7.16 suite](#status--flex-2716-suite-110) below.
 
 File conventions (v2.6.4): `.l` flex input, `.ll` C++ (`-+`) input, `.lll` C output compiled as
 C++; `.txt` runtime input; `.l4` m4/flex template shared by the `reject`/`table`/`tableopts`
@@ -60,6 +61,9 @@ that family is adopted, pre-generate just the list (or hand-enumerate the ~22 op
 CMake) — not the scanners. So the on-Windows run needs only **MSVC + CTest**.
 
 ### Status — flex suite complete (112/112)
+
+*History: this is the flex 2.6.4 adoption. The suite was replaced for flex 2.7.16; see
+[Status — flex 2.7.16 suite](#status--flex-2716-suite-110).*
 
 `winflexbison/tests/` now holds a working CTest harness (`tests/CMakeLists.txt` →
 `tests/flex/CMakeLists.txt` + `run_scanner_test.cmake`), wired from the root via
@@ -125,14 +129,56 @@ Phase 5 finalizes the flex suite:
 
 **The flex suite is complete: 112/112 green** under VS2022 x64 Release.
 
-**Flex 2.7.16 (#110):** the suite above (2.6.4's) still passes unchanged against the 2.7.16 port.
-Upstream's 12 `*_c99` tests for the new c99 back end were added verbatim (`FLEX_C99_TESTS` in
-`tests/flex/CMakeLists.txt`, label `c99`). `scan_length_c99` includes upstream's `scan_length.h`,
-which wants `<unistd.h>` for its `mmap` check; a stub in `tests/flex/shim_unistd/`, on that one
-test's include path only, lets it take its no-`mmap` path. The rest of the 2.7.16 suite (it grew
-from 118 to 235 entries) is not adopted yet. The one product-level gap
-surfaced is the serialized-tables `<netinet/in.h>` include (see Phase 4), worked around with a test
-shim and tracked as a candidate port fix in [04](../04-port-change-catalog/spec.md).
+### Status — flex 2.7.16 suite (#110)
+
+`tests/flex` now follows upstream flex 2.7.16's `tests/`: 283 of its 289 tests. 275 run under CTest with
+no MSYS2, plus 8 of upstream's shell-script tests when MSYS2 is found; our own 7 regression tests
+stay alongside. Green on MSVC x64/Win32 Release/Debug and clang-cl Release/Debug.
+
+How 2.7.16's suite is built, and what we do with each part:
+
+- **Ruleset tests (185).** Most tests are now small `*.rules` files (rules plus, after `###`, the
+  input). Upstream's `testmaker.sh` wraps each in a per-back-end `main()` with m4
+  (`testmaker.m4`), once per back end: `nr` (default C), `r` (reentrant), `c99` (`--emit=c99`).
+  `ruleset.sh` lists them, and adds the tableopts matrix: 11 table options × 3 back ends ×
+  `opt`/`ser`/`ver`. Upstream runs this at `make check` time. We copy `*.rules`,
+  `testmaker.sh` and `testmaker.m4` into `cases/` unchanged and run **`tests/flex/generate.sh`
+  under MSYS2** to write the 185 scanners into `tests/flex/ruleset/`, which is committed. CMake
+  globs that folder, so the CTest gate needs no m4 or sh. Re-run `generate.sh` after refreshing the
+  `.rules` from a new flex.
+- **Hand-written tests (87).** Single `.l`/`.ll`/`.lll` files, multi-file tests with a
+  hand-written main, the bison tests, the "direct" tests (run from `cases/` with the input as a bare
+  file name), and the "i3" tests (the same input three times on the command line). All copied
+  unchanged into `cases/`. `lineno_generated.l` is made from its `.l.in` at configure time, by
+  putting each line's number in place of `@LINE@` (upstream uses grep + sed).
+- **`test-yydecl-gen.sh` (3)** becomes a content check in CMake: one per back end.
+- **Shell-script tests (8 of 13).** `options.cn`, `skel_option.skel`, `m4_injection.inj`,
+  `header_file_error.hfe`, `quoted_nul.nul`, `line_placement.lp`, `define_option.def`,
+  `call_arguments.ca` are copied into `tests/flex/scripts/` and run through
+  `tests/flex/run_script_test.sh` in an MSYS2 login bash, registered only when MSYS2's bash is
+  found (`WFB_FLEX_SCRIPT_TESTS`, default ON; label `msys2`). Two details make them work: the
+  wrapper sets `TMP`/`TEMP`/`TMPDIR` to the `C:/` form of MSYS2's `/tmp` (win_flex needs a usable
+  `TMP`, and a `C:/` path reaches it unchanged, so `header_file_error.hfe` finds the path it passed
+  in win_flex's error message), and it hands the scripts win_flex as a `/c/...` path (they treat
+  any other path as relative).
+- **Not adopted:** `pthread.pthread` (needs pthreads), and the five script tests that check what
+  gcc or clang make of the generated code with gcc-style flags (`fallthrough.ft`, `bufsiz.bs`,
+  `flexlexer_header.hdr`, `prefix_odr.odr`, `names_compat.nc`).
+
+The CMake is one helper, `wfb_add_flex_test()`. Each test gets its own build dir; win_flex runs
+there, so a header (`%option header=`) or tables file (`tables-file=`) lands next to the generated
+code, and the test runs there too, as upstream's run in their build dir. The input is found the way
+upstream's `testwrapper.sh` finds it: `<name>.txt`, else the name without its last `_suffix`
+(`basic_c99` → `basic.txt`). The tests no longer link `winflexbison_common`: upstream's tests
+`#include "config.h"`, and `flex/src/config.h` (hand-written since 2.7.16) is enough. Two test-only
+shims remain: `shim/netinet/in.h` for scanners that load tables from a file (added by the helper
+when the `.l` names a `tables-file`), and `shim_unistd/unistd.h` for the three tests that include
+`<unistd.h>` themselves (`scan_length.h` and `c_cxx_buffer_typedef_legacy.lll`).
+
+The new tests found six warnings in generated scanners — fixed in the skeletons, see
+[04](../04-port-change-catalog/spec.md) 6l — and one `--wincompat` gap: the `read()` input path of
+fast/full scanners called POSIX `read`, so `--wincompat` now emits `_read` there. The
+`<netinet/in.h>` include in serialized-tables output is still a candidate port fix.
 
 ### Components to build (future execution)
 

@@ -96,9 +96,11 @@ top-level builds) plus an opt-in MSYS2-driven bison autotest. See
 `docs/specs/03-test-adoption/spec.md` for the full design.
 
 - **Windows CTest gate — `runtests.bat`** (configure + build Release + `ctest`), no MSYS2 needed:
-  - `tests/flex/` — the flex v2.6.4 suite adapted to CTest (118 exit-code/comparison tests;
-    scanners generated with `win_flex --wincompat`, compiled with MSVC, run), plus flex 2.7.16's
-    12 `*_c99` tests for the c99 back end (`--emit=c99`).
+  - `tests/flex/` — the flex 2.7.16 suite adapted to CTest (275 exit-code tests; scanners
+    generated with `win_flex --wincompat`, compiled with MSVC, run). Most are upstream's `*.rules`
+    tests, which need m4 to expand: `tests/flex/generate.sh` (MSYS2) writes them into
+    `tests/flex/ruleset/`, committed, so re-run it after refreshing `cases/*.rules`. 8 upstream
+    shell-script tests (`tests/flex/scripts/`) are added when MSYS2's bash is found.
   - `tests/bison/` — a self-contained compile-run parser plus golden-diff diagnostics (win_bison vs
     golden captured from the reference bison; regenerate with `tests/bison/generate.sh` under MSYS2,
     whose `bison` package is 3.8.2, matching the vendored version).

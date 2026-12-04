@@ -108,6 +108,10 @@ There is **no `unistd.h` shim file**. Two mechanisms instead:
   `visible_define("M4_YY_WIN_COMPAT")` next to `M4_YY_NO_UNISTD_H`, and the help text. The output
   lives in `cpp-flex.skl` (the default C/C++ back end) and `c99-flex.skl` (`--emit=c99`; it had no
   way at all to leave `<unistd.h>` out). The Go back end is not covered.
+- Also under `M4_YY_WIN_COMPAT`, in both skeletons: the C `yyread`'s `read()` path (fast and full
+  scanners, `-f`/`-F`) calls `_read` with an `unsigned int` count instead of POSIX `read` with a
+  `size_t` (C4996 + C4267 otherwise). Not a `#define read _read`: that would also rename the C++
+  scanner's `yyin.read(...)`. Found by the flex 2.7.16 suite (`fast_nul`, `full_8bit`, …).
 
 **Replay:** ensure the `M4_YY_WIN_COMPAT` blocks survive in both skeletons; re-run
 `flex/mkskel.py` and regenerate `scan.c`.
@@ -470,6 +474,17 @@ In the **skeletons**, so they reach every user's generated scanner (found by the
   (clang `-Wcomment`). `go-flex.skl` has the same unclosed comment; left alone, the Go back end is
   not built here.
 
+Found later by the refreshed 2.7.16 test suite (`tests/flex`), all in code only some scanners get:
+
+- `cpp-flex.skl`, `YY_DO_BEFORE_ACTION` with `%array` + `yymore()` —
+  `yy_flex_strncpy(…, (int) (yy_cp - yy_bp) + 1)`. A pointer difference passed as `int` (C4244
+  on x64).
+- `c99-flex.skl`, `yymore()` — `yy_more_offset = (int) strlen(…)` (C4267 on x64).
+- `c99-flex.skl`, debug output — `yy_act < (int) YY_NUM_RULES`. The c99 back end defines
+  `YY_NUM_RULES` as a `const unsigned int`, so comparing it with the `int` `yy_act` is C4018.
+- `c99-flex.skl`, `yy_switch_to_buffer` with `REJECT` — the state-buffer size check gets the
+  same `(size_t)` cast upstream already has at its other two copies (C4018 on Win32 only).
+
 In **flex's own sources** (the build must be warning-free for the AppVeyor gate):
 
 - `gen.c` — `"footprint: %ld bytes"` printed a `size_t` (C4477; `long` is 32-bit on Windows): now
@@ -481,9 +496,10 @@ In **flex's own sources** (the build must be warning-free for the AppVeyor gate)
 - `scan.l` — `int cclval;` is only used under `if (0 && …)`, so MSVC calls it unreferenced
   (C4101): initialised to 0. `scan.c` is regenerated from it (category 2).
 
-**Replay:** after the next re-vendor, check each site; drop the ones upstream has fixed. The c99
-tests (`flex.*_c99`) and the C++ tests fail to build under `/WX` if a skeleton fix is lost; the
-source fixes show up as warnings in the build log.
+**Replay:** after the next re-vendor, check each site; drop the ones upstream has fixed. The
+`tests/flex` targets build under `/WX`, so a lost skeleton fix fails the build (the yymore ones in
+`yymorearray*`, the debug one in `debug_c99`, the REJECT one in `reject_c99` on Win32); the source
+fixes show up as warnings in the build log.
 
 **Upstream:** none sent yet. The skeleton ones are the valuable part.
 
