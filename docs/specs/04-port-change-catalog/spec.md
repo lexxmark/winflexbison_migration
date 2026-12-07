@@ -47,7 +47,7 @@ to bootstrap:
 in-generated-file port touches (e.g. the flex `--wincompat` emission lands inside `scan.c` and the
 skeleton headers — those follow automatically once category 4 is in the skeleton source).
 
-**Flex recipe** (as used for 2.7.16):
+**Flex recipe** (as used for 2.7.16 and 2.7.17):
 
 1. Take `parse.c`, `parse.h`, `scan.c` and `FlexLexer.h` from the release tarball
    (`gh release download vX.Y.Z -R westes/flex`, check `SHA256SUMS`). Its other `src/` files match
@@ -66,6 +66,11 @@ skeleton headers — those follow automatically once category 4 is in the skelet
    `scan.c`, rebuild, and run it again — the second run must reproduce `scan.c` byte for byte.
    For 2.7.16 the result matched the tarball's `scan.c` except for the `--wincompat` block and the
    `#line` numbers it shifts.
+
+**A small point release** (as for 2.7.16 → 2.7.17): merge `git -C upstream/flex diff <old> <new>
+-- src` by hand, bump `config.h`, and still take `FlexLexer.h` from the tarball — it carries the
+version too, and a stale one fails every C++ test with `FlexLexer.h version mismatch`. Then
+`mkskel.py` and the `scan.c` step above.
 
 **MSYS2 sed is fine.** An earlier note here said MSYS2's sed 4.9 corrupts `mkskel.sh`'s escaping
 pass. It does not: running `mkskel.sh` from a script file gives correct output. The corruption came
@@ -156,7 +161,7 @@ Flex only (bison proper has **zero** inline ifdefs). Each carries a `winflexbiso
 - `main.c` — `_setmode(_fileno(stdout/stderr), _O_BINARY)` when `WINFLEXBISON_BINARY_OUTPUT=Y`;
   output, header, tables and backing-up files opened `"wb"`; `program_name` is `basename2(argv[0])`,
   which drops the directory and finds C++ mode from a `+` before the extension (`win_flex+.exe`).
-- `main.c`, `--version` — prints `program_name`, i.e. `win_flex.exe 2.7.16`. Flex 2.7 hard-codes
+- `main.c`, `--version` — prints `program_name`, i.e. `win_flex.exe 2.7.17`. Flex 2.7 hard-codes
   `flex`/`flex++` there; CMake's `FindFLEX` finds the version after the executable's own name, so
   upstream's wording would break it.
 - The pre-VS2015 `snprintf` → `_snprintf` define in `flexdef.h` is gone: VS2017 is the minimum.
@@ -461,10 +466,9 @@ non-standard C that GCC accepts, and plain slips. Each is marked `winflexbison:`
 
 In the **skeletons**, so they reach every user's generated scanner (found by the `/WX` test build):
 
-- `cpp-flex.skl`, C `yyread` — `result = (int) n;`. `n` is a `yy_size_t` bounded by `max_size`,
-  an `int`; without the cast every interactive C scanner warns C4267 on x64.
-- `cpp-flex.skl`, C++ `yyread` — `LexerInput( (char *) buf, (int) max_size )`. `max_size` is a
-  `size_t` and `LexerInput` takes an `int` (C4267 on x64, every C++ scanner).
+- *Retired with flex 2.7.17:* `cpp-flex.skl`'s two `yyread` casts, `result = (int) n;` (C) and
+  `LexerInput( (char *) buf, (int) max_size )` (C++), both C4267 on x64. Upstream made the same
+  change in its `noyyread` fix (`8e966028`), so nothing is carried.
 - `c99-flex.skl` — `const int YY_BUF_SIZE = 2 * YY_READ_BUF_SIZE;` at file scope is not C: a
   `const int` is not a constant expression. GCC and clang accept it as an extension; MSVC rejects
   it (C2099), so **no c99 scanner compiled with MSVC at all**. The port spells the value out under

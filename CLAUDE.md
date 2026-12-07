@@ -9,8 +9,8 @@ This working directory (`winflexbison_migration/`) contains the project plus sup
 - `winflexbison/` — the actual project: a Windows port of Flex and Bison
   (`lexxmark/winflexbison` on GitHub). This is where almost all work happens.
 - `upstream/` — pristine upstream **baseline mirrors**, each checked out at the exact tag matching the
-  currently vendored version, used for diffing when porting/upgrading: `upstream/flex` (@ `v2.7.16`,
-  full history, so the old `v2.6.4` baseline is a tag away; the 2.7.16 port is on branch `flex-2.7.16`),
+  currently vendored version, used for diffing when porting/upgrading: `upstream/flex` (@ `v2.7.17`,
+  full history, so older baselines such as `v2.6.4`, the one 2.5.26 shipped, are a tag away),
   `upstream/bison` (@ `v3.8.2`, from `akimd/bison`, carries the test suite), `upstream/m4` (@ `v1.4.19`),
   `upstream/gnulib` (at the commit pinned by bison's/m4's submodule). Not built, not committed to the
   project. See `docs/specs/02-baseline-mirrors/spec.md`.
@@ -96,7 +96,7 @@ top-level builds) plus an opt-in MSYS2-driven bison autotest. See
 `docs/specs/03-test-adoption/spec.md` for the full design.
 
 - **Windows CTest gate — `runtests.bat`** (configure + build Release + `ctest`), no MSYS2 needed:
-  - `tests/flex/` — the flex 2.7.16 suite adapted to CTest (275 exit-code tests; scanners
+  - `tests/flex/` — the flex 2.7.17 suite adapted to CTest (279 exit-code tests; scanners
     generated with `win_flex --wincompat`, compiled with MSVC, run). Most are upstream's `*.rules`
     tests, which need m4 to expand: `tests/flex/generate.sh` (MSYS2) writes them into
     `tests/flex/ruleset/`, committed, so re-run it after refreshing `cases/*.rules`. 8 upstream

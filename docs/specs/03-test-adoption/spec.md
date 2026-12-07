@@ -180,6 +180,12 @@ The new tests found six warnings in generated scanners — fixed in the skeleton
 fast/full scanners called POSIX `read`, so `--wincompat` now emits `_read` there. The
 `<netinet/in.h>` include in serialized-tables output is still a candidate port fix.
 
+**Flex 2.7.17** added four hand-written tests (`noyyread`, `noyyread_r`, `noyyread_cxx`,
+`cxx_yy_input`), copied into `cases/` and registered like the others: now 287 of upstream's 293,
+279 under CTest (91 hand-written). No `.rules` changed, so `ruleset/` was not regenerated. All
+four fail with the 2.7.16 win_flex: the `noyyread` scanners do not compile, and `cxx_yy_input` does
+not link.
+
 ### Components to build (future execution)
 
 1. **Import** the upstream sources from `upstream/flex/tests` into `winflexbison/tests/flex/cases`
